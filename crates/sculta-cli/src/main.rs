@@ -718,6 +718,7 @@ fn main() {
     let mut render_aa = false;
     let mut render_transparent = false;
     let mut render_bg: Option<[u8; 3]> = None;
+    let mut render_studio: Option<sculta_core::render::StudioRigConfig> = None;
     let mut camera_path = None;
     let mut turntable_frames: Option<usize> = None;
     let mut preset_option = false;
@@ -898,6 +899,23 @@ fn main() {
             "--transparent" => {
                 render_transparent = true;
                 i += 1;
+            }
+            "--studio" => {
+                let Some(val) = option_value(&args, i) else {
+                    eprintln!("ERR: --studio requires a path to rig.json");
+                    process::exit(2);
+                };
+                let bytes = std::fs::read(val).unwrap_or_else(|e| {
+                    eprintln!("ERR: read --studio '{val}': {e}");
+                    process::exit(2);
+                });
+                let cfg: sculta_core::render::StudioRigConfig = serde_json::from_slice(&bytes)
+                    .unwrap_or_else(|e| {
+                        eprintln!("ERR: parse --studio '{val}': {e}");
+                        process::exit(2);
+                    });
+                render_studio = Some(cfg);
+                i += 2;
             }
             "--bg" => {
                 let Some(val) = option_value(&args, i) else {
@@ -1227,6 +1245,7 @@ fn main() {
                         aa: render_aa,
                         transparent: render_transparent,
                         bg_color: render_bg,
+                        studio: render_studio,
                         unit_label: Some(scene.unit.symbol()),
                         ..Default::default()
                     };
