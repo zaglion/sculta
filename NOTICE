@@ -22,8 +22,11 @@ Modified files relative to upstream `6b63c23` (2026-12-26)
 - `crates/sculta-core/src/scene.rs` — demote `GRAZING_GAP` to `INFO`
   (`intended: display`) when either part carries `intent("display")`.
 - `crates/sculta-core/src/render.rs` — add `render_camera_bytes_with_aa`,
-  `render_camera_bytes_with_options`, `PreviewOptions::bg_color`, and allow
-  `ss = 2` supersampling with camera frames.
+  `render_camera_bytes_with_options`, `PreviewOptions::bg_color`,
+  `PreviewOptions::studio`, `StudioRigConfig`, and allow `ss = 2` supersampling
+  with camera frames.
+- `crates/sculta-core/src/export.rs` — add `SCULTA_BLEND_POST` post-import
+  Python hook in `write_blend_from_glb_bytes`.
 - `crates/sculta-core/src/render/camera.rs` — add `Frame::new_scaled` for 2×
   supersampled camera projection.
 - `crates/sculta-lang/src/pipeline.rs` — accept `tracking=`, `face=`, and
@@ -31,7 +34,7 @@ Modified files relative to upstream `6b63c23` (2026-12-26)
 - `crates/sculta-cli/src/camera.rs` — pass `PreviewOptions` into camera
   rendering.
 - `crates/sculta-cli/src/main.rs` — allow `--aa` together with `--camera`, and
-  add `--bg` and `--transparent` flags.
+  add `--bg`, `--transparent`, and `--studio` flags.
 - `README.md` — add a short fork banner pointing to `CHANGES.md` and `NOTICE`.
 - `.github/workflows/npm-publish.yml`, `.github/workflows/release-macos-windows.yml`,
   `.github/workflows/server-release.yml` — guard publish/release jobs with

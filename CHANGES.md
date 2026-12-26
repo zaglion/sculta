@@ -15,6 +15,8 @@
 | **P3b** | `fork/p3b-ttc-face-name` (`7f7dbda`) | `sculta-core`, `sculta-lang` | Add `face_name=` lookup via the `.ttc` `name` table (lists available faces on mismatch). |
 | **P4** | `fork/p4-camera-aa` (`bdd524f`) | `sculta-core`, `sculta-cli` | Allow `--aa` with `--camera` (2× supersampled frame + 2×2 box downsample). |
 | **P5** | `fork/p5-camera-bg` (`108fbfe`) | `sculta-core`, `sculta-cli` | Add `--bg #RRGGBB` / `R,G,B` solid background color and `--transparent` RGBA PNG support for named previews and `--camera`. |
+| **P6** | `fork/p6-studio-rig` (`4f063e5`) | `sculta-core`, `sculta-cli` | Add `--studio rig.json` (`StudioRigConfig`) to override 3-point light directions/intensities and softbox `env_strength`. |
+| **P7** | `fork/p7-blend-post-hook` (`55a927d`) | `sculta-core` | Add `SCULTA_BLEND_POST=<script.py>` hook in the `.blend` bridge (runs via `runpy.run_path` between `import_scene.gltf` and `save_as_mainfile`). |
 
 All existing `sculta-core` public function signatures (`make_text_3d`, `make_text_3d_ttf`,
 `render_camera_bytes`, `render_camera_png_bytes`) remain backwards-compatible.
