@@ -1,0 +1,36 @@
+Personal fork notice (GPL-3.0-or-later)
+=========================================
+
+This branch is a personal fork of `wrong-nebula/sculta`
+(https://github.com/wrong-nebula/sculta), based on upstream `v0.5.1`
+(`6b63c23`). It is **not affiliated with or endorsed by** the upstream project.
+
+License
+-------
+- Combined work: **GPL-3.0-or-later** (see `LICENSE`).
+- Vendored `crates/sculta-core/vendor/fastlibjpeg`: **MIT** (see its `LICENSE`).
+
+Modified files relative to upstream `6b63c23` (2026-12-26)
+------------------------------------------------------------
+- `crates/sculta-core/src/ttf.rs` — tag TTF/TTC `text3d` faces as `"text"`,
+  add `tracking` parameter (`make_text_3d_ttf_tracked`,
+  `make_text_3d_ttf_face_tracked`), and add `.ttc` (`ttcf`) collection parsing
+  with `face_index` selection (`make_text_3d_ttf_face`).
+- `crates/sculta-core/src/primitives.rs` — add `make_text_3d_tracked` for the
+  built-in 5×7 font.
+- `crates/sculta-core/src/scene.rs` — demote `GRAZING_GAP` to `INFO`
+  (`intended: display`) when either part carries `intent("display")`.
+- `crates/sculta-core/src/render.rs` — add `render_camera_bytes_with_aa` and
+  allow `ss = 2` supersampling with camera frames.
+- `crates/sculta-core/src/render/camera.rs` — add `Frame::new_scaled` for 2×
+  supersampled camera projection.
+- `crates/sculta-lang/src/pipeline.rs` — accept `tracking=` and `face=` kwargs
+  on `text3d`/`text`.
+- `crates/sculta-cli/src/camera.rs` — pass `aa: bool` into camera rendering.
+- `crates/sculta-cli/src/main.rs` — allow `--aa` together with `--camera`.
+- `README.md` — add a short fork banner pointing to `CHANGES.md` and `NOTICE`.
+- `NOTICE`, `CHANGES.md`, `docs/fork-changes/*.png` — fork documentation and
+  generic visual comparisons.
+
+Upstream `main` is kept as an unmodified mirror of `wrong-nebula/sculta`.
+See `CHANGES.md` for details and examples.
