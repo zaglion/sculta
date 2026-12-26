@@ -4585,14 +4585,23 @@ impl Scene {
                     }
                 }
                 ContactKind::NearGap => {
-                    let intended = a.source.intents.contains("reveal")
-                        || b.source.intents.contains("reveal");
-                    if intended {
+                    let gap_intent = if a.source.intents.contains("reveal")
+                        || b.source.intents.contains("reveal")
+                    {
+                        Some("reveal")
+                    } else if a.source.intents.contains("display")
+                        || b.source.intents.contains("display")
+                    {
+                        Some("display")
+                    } else {
+                        None
+                    };
+                    if let Some(intent) = gap_intent {
                         findings.push(LintFinding {
                             severity: LintSeverity::Info,
                             code: "GRAZING_GAP".into(),
                             part: format!("{}<->{}", a.name, b.name),
-                            message: format!("micro-gap (min_dist={dist:.5}; intended: reveal)"),
+                            message: format!("micro-gap (min_dist={dist:.5}; intended: {intent})"),
                         });
                     } else {
                         findings.push(LintFinding {
@@ -5071,6 +5080,49 @@ mod tests {
         s.set_part_certified_stamped("box1", cyl2, Some((true, true)), true)
             .unwrap();
         assert_eq!(s.part_order.last().map(String::as_str), Some("box1"));
+    }
+
+    #[test]
+    fn grazing_gap_demoted_for_display_intent() {
+        use crate::invariants::{LintOptions, LintSeverity};
+        let mut s = Scene::new();
+        let base = primitives::make_box(50.0, 50.0, 2.0, 1);
+        let mut decal = primitives::make_box(10.0, 10.0, 1.0, 2);
+        // Micro-gap of 0.01 between top of base (z=1.0) and bottom of decal (z=1.01)
+        decal.translate(Vec3::new(0.0, 0.0, 1.51));
+        s.set_part("base", base).expect("base part");
+        s.set_part("decal", decal.clone()).expect("decal part");
+
+        let report_warn = s.lint(LintOptions::default());
+        assert!(
+            report_warn
+                .findings
+                .iter()
+                .any(|f| f.code == "GRAZING_GAP" && f.severity == LintSeverity::Warn),
+            "plain micro-gap must warn GRAZING_GAP: {:?}",
+            report_warn.findings
+        );
+
+        decal.add_intent("display").expect("display intent");
+        s.set_part("decal", decal).expect("decal part with intent");
+        let report_info = s.lint(LintOptions::default());
+        assert!(
+            !report_info
+                .findings
+                .iter()
+                .any(|f| f.code == "GRAZING_GAP" && f.severity == LintSeverity::Warn),
+            "display-intent micro-gap must not warn GRAZING_GAP: {:?}",
+            report_info.findings
+        );
+        assert!(
+            report_info.findings.iter().any(|f| {
+                f.code == "GRAZING_GAP"
+                    && f.severity == LintSeverity::Info
+                    && f.message.contains("intended: display")
+            }),
+            "display-intent micro-gap should be demoted to INFO: {:?}",
+            report_info.findings
+        );
     }
 
     #[test]
