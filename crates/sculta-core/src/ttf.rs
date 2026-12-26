@@ -415,11 +415,26 @@ pub fn make_text_3d_ttf(
     depth: f64,
     op_id: u32,
 ) -> Result<PolyMesh, String> {
+    make_text_3d_ttf_tracked(text, font_bytes, height, depth, 0.0, op_id)
+}
+
+/// Like [`make_text_3d_ttf`], adding `tracking` (in model units) between successive glyph advances.
+pub fn make_text_3d_ttf_tracked(
+    text: &str,
+    font_bytes: &[u8],
+    height: f64,
+    depth: f64,
+    tracking: f64,
+    op_id: u32,
+) -> Result<PolyMesh, String> {
     if !height.is_finite() || height <= 1e-6 {
         return Err(format!("text3d: height must be finite and > 0 (got {height})"));
     }
     if !depth.is_finite() || depth <= 1e-6 {
         return Err(format!("text3d: depth must be finite and > 0 (got {depth})"));
+    }
+    if !tracking.is_finite() {
+        return Err(format!("text3d: tracking must be finite (got {tracking})"));
     }
     let font = FontTables::parse(font_bytes)?;
     let scale = height / font.units_per_em;
@@ -480,7 +495,7 @@ pub fn make_text_3d_ttf(
                 rendered_any = true;
             }
         }
-        pen_x += adv;
+        pen_x += adv + tracking;
     }
 
     if !rendered_any {
@@ -494,4 +509,108 @@ pub fn make_text_3d_ttf(
         combined.translate(Vec3::new(-cx, -cy, 0.0));
     }
     Ok(combined)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn minimal_two_glyph_ttf() -> Vec<u8> {
+        let mut head = vec![0u8; 54];
+        head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+        head[50..52].copy_from_slice(&1i16.to_be_bytes());
+
+        let mut maxp = vec![0u8; 6];
+        maxp[4..6].copy_from_slice(&3u16.to_be_bytes());
+
+        let mut hhea = vec![0u8; 36];
+        hhea[34..36].copy_from_slice(&3u16.to_be_bytes());
+
+        let mut hmtx = Vec::new();
+        for _ in 0..3 {
+            hmtx.extend_from_slice(&600u16.to_be_bytes());
+            hmtx.extend_from_slice(&0i16.to_be_bytes());
+        }
+
+        let mut cmap = Vec::new();
+        cmap.extend_from_slice(&0u16.to_be_bytes());
+        cmap.extend_from_slice(&1u16.to_be_bytes());
+        cmap.extend_from_slice(&3u16.to_be_bytes());
+        cmap.extend_from_slice(&10u16.to_be_bytes());
+        cmap.extend_from_slice(&12u32.to_be_bytes());
+        cmap.extend_from_slice(&12u16.to_be_bytes());
+        cmap.extend_from_slice(&0u16.to_be_bytes());
+        cmap.extend_from_slice(&28u32.to_be_bytes());
+        cmap.extend_from_slice(&0u32.to_be_bytes());
+        cmap.extend_from_slice(&1u32.to_be_bytes());
+        cmap.extend_from_slice(&(b'A' as u32).to_be_bytes());
+        cmap.extend_from_slice(&(b'B' as u32).to_be_bytes());
+        cmap.extend_from_slice(&1u32.to_be_bytes());
+
+        let mut square = Vec::new();
+        square.extend_from_slice(&1i16.to_be_bytes());
+        square.extend_from_slice(&0i16.to_be_bytes());
+        square.extend_from_slice(&0i16.to_be_bytes());
+        square.extend_from_slice(&400i16.to_be_bytes());
+        square.extend_from_slice(&500i16.to_be_bytes());
+        square.extend_from_slice(&3u16.to_be_bytes());
+        square.extend_from_slice(&0u16.to_be_bytes());
+        square.extend_from_slice(&[0x01, 0x01, 0x01, 0x01]);
+        for dx in [0i16, 400, 0, -400] {
+            square.extend_from_slice(&dx.to_be_bytes());
+        }
+        for dy in [0i16, 0, 500, 0] {
+            square.extend_from_slice(&dy.to_be_bytes());
+        }
+        let mut glyf = Vec::with_capacity(square.len() * 2);
+        glyf.extend_from_slice(&square);
+        glyf.extend_from_slice(&square);
+
+        let mut loca = Vec::new();
+        loca.extend_from_slice(&0u32.to_be_bytes());
+        loca.extend_from_slice(&0u32.to_be_bytes());
+        loca.extend_from_slice(&(square.len() as u32).to_be_bytes());
+        loca.extend_from_slice(&(glyf.len() as u32).to_be_bytes());
+
+        let tables: [([u8; 4], Vec<u8>); 7] = [
+            (*b"cmap", cmap),
+            (*b"glyf", glyf),
+            (*b"head", head),
+            (*b"hhea", hhea),
+            (*b"hmtx", hmtx),
+            (*b"loca", loca),
+            (*b"maxp", maxp),
+        ];
+
+        let mut out = Vec::new();
+        out.extend_from_slice(b"\x00\x01\x00\x00");
+        out.extend_from_slice(&(tables.len() as u16).to_be_bytes());
+        out.extend_from_slice(&[0u8; 6]);
+        let mut data_off = 12 + tables.len() * 16;
+        for (tag, bytes) in &tables {
+            out.extend_from_slice(tag);
+            out.extend_from_slice(&0u32.to_be_bytes());
+            out.extend_from_slice(&(data_off as u32).to_be_bytes());
+            out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+            data_off += bytes.len();
+        }
+        for (_, bytes) in &tables {
+            out.extend_from_slice(bytes);
+        }
+        out
+    }
+
+    #[test]
+    fn ttf_tracking_widens_advance_between_glyphs() {
+        let font = minimal_two_glyph_ttf();
+        let tight = make_text_3d_ttf_tracked("AB", &font, 10.0, 2.0, 0.0, 1).expect("tight");
+        let wide = make_text_3d_ttf_tracked("AB", &font, 10.0, 2.0, 3.5, 1).expect("wide");
+        let w_tight = tight.aabb().max.x - tight.aabb().min.x;
+        let w_wide = wide.aabb().max.x - wide.aabb().min.x;
+        assert!(
+            ((w_wide - w_tight) - 3.5).abs() < 1e-6,
+            "expected width delta 3.5, got {w_wide} - {w_tight} = {}",
+            w_wide - w_tight
+        );
+    }
 }
