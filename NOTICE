@@ -29,6 +29,10 @@ Modified files relative to upstream `6b63c23` (2026-12-26)
 - `crates/sculta-cli/src/camera.rs` — pass `aa: bool` into camera rendering.
 - `crates/sculta-cli/src/main.rs` — allow `--aa` together with `--camera`.
 - `README.md` — add a short fork banner pointing to `CHANGES.md` and `NOTICE`.
+- `.github/workflows/npm-publish.yml`, `.github/workflows/release-macos-windows.yml`,
+  `.github/workflows/server-release.yml` — guard publish/release jobs with
+  `github.repository == 'wrong-nebula/sculta'`.
+- `.github/CODEOWNERS` — remove upstream `@wrong-nebula` auto-review rule on fork branches.
 - `NOTICE`, `CHANGES.md`, `docs/fork-changes/*.png` — fork documentation and
   generic visual comparisons.
 

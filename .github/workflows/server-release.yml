@@ -10,6 +10,8 @@ on:
 
 jobs:
   build-static:
+    # Guard: prevent accidental release builds/uploads from forks.
+    if: github.repository == 'wrong-nebula/sculta'
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write

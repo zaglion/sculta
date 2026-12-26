@@ -7,6 +7,8 @@ on:
 
 jobs:
   publish:
+    # Guard: prevent accidental publishes from forks (upstream package name is sculta-3d).
+    if: github.repository == 'wrong-nebula/sculta'
     runs-on: ubuntu-latest
     permissions:
       contents: read
