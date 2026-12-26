@@ -4233,6 +4233,8 @@ pub struct PreviewOptions {
     pub aa: bool,
     /// Optional explicit dihedral crease-angle threshold in degrees for feature-edge lines (#788).
     pub crease_angle_deg: Option<f64>,
+    /// Optional solid RGB background color overriding the default white studio gradient.
+    pub bg_color: Option<[u8; 3]>,
 }
 
 /// Available preview codecs. Explicit PNG entry points always remain lossless.
@@ -4294,7 +4296,21 @@ pub fn render_camera_bytes_with_aa(
     format: PreviewFormat,
     aa: bool,
 ) -> Result<Vec<u8>, String> {
-    let ss = if aa && camera.width <= 2048 && camera.height <= 2048 {
+    let opts = PreviewOptions {
+        aa,
+        ..PreviewOptions::default()
+    };
+    render_camera_bytes_with_options(mesh, camera, opts, format)
+}
+
+/// Render a camera frame with explicit [`PreviewOptions`] (`aa`, `transparent`, `bg_color`).
+pub fn render_camera_bytes_with_options(
+    mesh: &PolyMesh,
+    camera: &Camera,
+    options: PreviewOptions,
+    format: PreviewFormat,
+) -> Result<Vec<u8>, String> {
+    let ss = if options.aa && camera.width <= 2048 && camera.height <= 2048 {
         2usize
     } else {
         1usize
@@ -4302,15 +4318,11 @@ pub fn render_camera_bytes_with_aa(
     let frame = Frame::new_scaled(camera, mesh, ss)?;
     let clipped = frame.clip(mesh);
     let vp = (0, 0, camera.width as i32, camera.height as i32);
-    let opts = PreviewOptions {
-        aa,
-        ..PreviewOptions::default()
-    };
     render_framebuffer(
         &[PreviewPart::new(clipped.as_ref().unwrap_or(mesh))],
         (camera.width, camera.height),
         &[("", frame.axes, vp)],
-        opts,
+        options,
         Some(&frame),
         format,
     )
@@ -5649,6 +5661,14 @@ fn render_framebuffer(
             let mut projected_parts = Vec::new();
             let alpha_dirty_ready =
                 fb.reset_for_frame(rw, rh, !skip_bg, options.transparent, full_vp_coverage);
+            if let Some([r, g, b]) = options.bg_color {
+                if !skip_bg {
+                    Framebuffer::fill_rgb_span(&mut fb.rgb, r, g, b);
+                    fb.bg_valid = false;
+                    fb.row_bounds_valid = false;
+                    fb.dirty_overflow = true;
+                }
+            }
             fb.row_bounds_quad = views.len() > 1;
             let mesh_size = projection::world_extents(parts);
             let mut deferred_overlays: Vec<DeferredOverlay<'_>> = Vec::with_capacity(views.len());
@@ -6038,6 +6058,11 @@ fn render_framebuffer(
             }
         }
 
+        if options.bg_color.is_some() && !skip_bg {
+            fb.bg_valid = false;
+            fb.row_bounds_valid = false;
+            fb.dirty_overflow = true;
+        }
         match format {
             PreviewFormat::Png => Ok(encode_png(&fb)),
             #[cfg(fastlibjpeg)]

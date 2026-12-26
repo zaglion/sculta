@@ -716,6 +716,8 @@ fn main() {
     let mut render_view: String = "quad".into();
     let mut render_mode = sculta_core::RenderMode::Shaded;
     let mut render_aa = false;
+    let mut render_transparent = false;
+    let mut render_bg: Option<[u8; 3]> = None;
     let mut camera_path = None;
     let mut turntable_frames: Option<usize> = None;
     let mut preset_option = false;
@@ -892,6 +894,42 @@ fn main() {
             "--aa" => {
                 render_aa = true;
                 i += 1;
+            }
+            "--transparent" => {
+                render_transparent = true;
+                i += 1;
+            }
+            "--bg" => {
+                let Some(val) = option_value(&args, i) else {
+                    eprintln!("ERR: --bg requires #RRGGBB or R,G,B");
+                    process::exit(2);
+                };
+                let parsed = if let Some(hex) = val.strip_prefix('#') {
+                    if hex.len() == 6 {
+                        u8::from_str_radix(&hex[0..2], 16)
+                            .ok()
+                            .zip(u8::from_str_radix(&hex[2..4], 16).ok())
+                            .zip(u8::from_str_radix(&hex[4..6], 16).ok())
+                            .map(|((r, g), b)| [r, g, b])
+                    } else {
+                        None
+                    }
+                } else {
+                    let parts: Vec<Option<u8>> = val
+                        .split(',')
+                        .map(|s| s.trim().parse::<u8>().ok())
+                        .collect();
+                    if parts.len() == 3 {
+                        parts[0].zip(parts[1]).zip(parts[2]).map(|((r, g), b)| [r, g, b])
+                    } else {
+                        None
+                    }
+                };
+                render_bg = Some(parsed.unwrap_or_else(|| {
+                    eprintln!("ERR: invalid --bg '{val}' (expected #RRGGBB or R,G,B in 0..=255)");
+                    process::exit(2);
+                }));
+                i += 2;
             }
             "--strict" => {
                 strict = true;
@@ -1187,13 +1225,15 @@ fn main() {
                     let preview_opts = sculta_core::render::PreviewOptions {
                         mode: render_mode,
                         aa: render_aa,
+                        transparent: render_transparent,
+                        bg_color: render_bg,
                         unit_label: Some(scene.unit.symbol()),
                         ..Default::default()
                     };
                     let res = if let Some(ref path) = camera_path {
                         let mesh = if export_scene { scene.scene_mesh_view() } else { scene.mesh_view(None) }
                             .unwrap_or_else(|e| fail_output(format!("render failed: {e}")));
-                        camera::render(&mesh, path, format, render_aa)
+                        camera::render(&mesh, path, format, preview_opts)
                     } else if export_scene {
                         scene
                             .render_scene_preview(render_size, &render_view, preview_opts, format)

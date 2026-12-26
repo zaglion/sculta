@@ -1,5 +1,6 @@
 use sculta_core::render::{
-    render_camera_bytes_with_aa, render_camera_png_bytes, Camera, PreviewFormat,
+    render_camera_bytes_with_options, render_camera_png_bytes, Camera, PreviewFormat,
+    PreviewOptions,
 };
 use sculta_core::{PolyMesh, Scene, SceneError};
 use std::fs;
@@ -9,14 +10,14 @@ pub fn render(
     mesh: &PolyMesh,
     path: &Path,
     format: PreviewFormat,
-    aa: bool,
+    options: PreviewOptions,
 ) -> Result<Vec<u8>, String> {
     let camera: Camera = serde_json::from_slice(
         &fs::read(path)
             .map_err(|e| format!("read {}: {e}", path.display()))?,
     )
     .map_err(|e| format!("camera {}: {e}", path.display()))?;
-    render_camera_bytes_with_aa(mesh, &camera, format, aa)
+    render_camera_bytes_with_options(mesh, &camera, options, format)
 }
 
 /// Render `frames` equally spaced turntable orbit PNGs (`frame_0000.png` ..) into `out_dir` (#140).
