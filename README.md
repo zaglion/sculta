@@ -1,5 +1,10 @@
 # Sculta
 
+> **Fork notice:** This branch (`fork/integration`) is a personal fork of
+> [`wrong-nebula/sculta`](https://github.com/wrong-nebula/sculta) (not affiliated).
+> `main` stays an unmodified mirror of upstream. See [`CHANGES.md`](CHANGES.md) for what changed
+> and [`NOTICE`](NOTICE) for GPLv3 §5a attribution.
+
 **A compact pure-Rust headless 3D polyhedral modeling engine built for AI agents — native CLI, ~2.96 MB WASM, and 4-tool MCP server.**
 
 <p align="center">
