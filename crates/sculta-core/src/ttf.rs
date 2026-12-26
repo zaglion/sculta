@@ -35,24 +35,46 @@ fn u32_be(b: &[u8], off: usize) -> Option<u32> {
 }
 
 impl<'a> FontTables<'a> {
-    fn parse(data: &'a [u8]) -> Result<Self, String> {
+    fn parse(data: &'a [u8], face_index: usize) -> Result<Self, String> {
         if data.len() < 12 {
-            return Err("font: file too short to be a TrueType (.ttf) font".into());
+            return Err("font: file too short to be a TrueType (.ttf/.ttc) font".into());
         }
-        let sfnt = &data[0..4];
+        let table_dir_off = if &data[0..4] == b"ttcf" {
+            let num_fonts = u32_be(data, 8).ok_or("font: truncated TTC header")? as usize;
+            if num_fonts == 0 {
+                return Err("font: TTC collection contains no faces".into());
+            }
+            if face_index >= num_fonts {
+                return Err(format!(
+                    "font: TTC face index {face_index} out of range (collection has {num_fonts} face(s))"
+                ));
+            }
+            u32_be(data, 12 + face_index * 4)
+                .ok_or("font: truncated TTC offset table")? as usize
+        } else {
+            if face_index != 0 {
+                return Err(format!(
+                    "font: face index {face_index} requires a TrueType Collection (.ttc)"
+                ));
+            }
+            0
+        };
+        let sfnt = data
+            .get(table_dir_off..table_dir_off + 4)
+            .ok_or("font: TTC face offset out of bounds")?;
         if sfnt == b"OTTO" {
             return Err(
-                "font: OpenType CFF (.otf) outlines are not supported; provide a TrueType (.ttf) font"
+                "font: OpenType CFF (.otf) outlines are not supported; provide a TrueType (.ttf/.ttc) font"
                     .into(),
             );
         }
         if sfnt != b"\x00\x01\x00\x00" && sfnt != b"true" {
-            return Err("font: unrecognized header (expected TrueType .ttf)".into());
+            return Err("font: unrecognized header (expected TrueType .ttf/.ttc)".into());
         }
-        let num_tables = u16_be(data, 4).ok_or("font: truncated header")? as usize;
+        let num_tables = u16_be(data, table_dir_off + 4).ok_or("font: truncated header")? as usize;
         let mut dir: HashMap<[u8; 4], &'a [u8]> = HashMap::new();
         for i in 0..num_tables {
-            let rec = 12 + i * 16;
+            let rec = table_dir_off + 12 + i * 16;
             let tag: [u8; 4] = data
                 .get(rec..rec + 4)
                 .ok_or("font: truncated table directory")?
@@ -407,12 +429,24 @@ fn flatten_ttf_contour(pts: &[((f64, f64), bool)], steps: usize) -> Vec<(f64, f6
     out
 }
 
-/// Extrude UTF-8 `text` using a TrueType (`.ttf`) font byte buffer into a watertight [`PolyMesh`] (#386).
+/// Extrude UTF-8 `text` using a TrueType (`.ttf` / `.ttc`) font byte buffer into a watertight [`PolyMesh`] (#386).
 pub fn make_text_3d_ttf(
     text: &str,
     font_bytes: &[u8],
     height: f64,
     depth: f64,
+    op_id: u32,
+) -> Result<PolyMesh, String> {
+    make_text_3d_ttf_face(text, font_bytes, height, depth, 0, op_id)
+}
+
+/// Like [`make_text_3d_ttf`], selecting `face_index` from a TrueType Collection (`.ttc`).
+pub fn make_text_3d_ttf_face(
+    text: &str,
+    font_bytes: &[u8],
+    height: f64,
+    depth: f64,
+    face_index: usize,
     op_id: u32,
 ) -> Result<PolyMesh, String> {
     if !height.is_finite() || height <= 1e-6 {
@@ -421,7 +455,7 @@ pub fn make_text_3d_ttf(
     if !depth.is_finite() || depth <= 1e-6 {
         return Err(format!("text3d: depth must be finite and > 0 (got {depth})"));
     }
-    let font = FontTables::parse(font_bytes)?;
+    let font = FontTables::parse(font_bytes, face_index)?;
     let scale = height / font.units_per_em;
     let hz = depth * 0.5;
 
@@ -494,4 +528,121 @@ pub fn make_text_3d_ttf(
         combined.translate(Vec3::new(-cx, -cy, 0.0));
     }
     Ok(combined)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn single_glyph_tables(width: i16) -> Vec<([u8; 4], Vec<u8>)> {
+        let mut head = vec![0u8; 54];
+        head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+        head[50..52].copy_from_slice(&1i16.to_be_bytes());
+
+        let mut maxp = vec![0u8; 6];
+        maxp[4..6].copy_from_slice(&2u16.to_be_bytes());
+
+        let mut hhea = vec![0u8; 36];
+        hhea[34..36].copy_from_slice(&2u16.to_be_bytes());
+
+        let mut hmtx = Vec::new();
+        for _ in 0..2 {
+            hmtx.extend_from_slice(&600u16.to_be_bytes());
+            hmtx.extend_from_slice(&0i16.to_be_bytes());
+        }
+
+        let mut cmap = Vec::new();
+        cmap.extend_from_slice(&0u16.to_be_bytes());
+        cmap.extend_from_slice(&1u16.to_be_bytes());
+        cmap.extend_from_slice(&3u16.to_be_bytes());
+        cmap.extend_from_slice(&10u16.to_be_bytes());
+        cmap.extend_from_slice(&12u32.to_be_bytes());
+        cmap.extend_from_slice(&12u16.to_be_bytes());
+        cmap.extend_from_slice(&0u16.to_be_bytes());
+        cmap.extend_from_slice(&28u32.to_be_bytes());
+        cmap.extend_from_slice(&0u32.to_be_bytes());
+        cmap.extend_from_slice(&1u32.to_be_bytes());
+        cmap.extend_from_slice(&(b'A' as u32).to_be_bytes());
+        cmap.extend_from_slice(&(b'A' as u32).to_be_bytes());
+        cmap.extend_from_slice(&1u32.to_be_bytes());
+
+        let mut glyf = Vec::new();
+        glyf.extend_from_slice(&1i16.to_be_bytes());
+        glyf.extend_from_slice(&0i16.to_be_bytes());
+        glyf.extend_from_slice(&0i16.to_be_bytes());
+        glyf.extend_from_slice(&width.to_be_bytes());
+        glyf.extend_from_slice(&500i16.to_be_bytes());
+        glyf.extend_from_slice(&3u16.to_be_bytes());
+        glyf.extend_from_slice(&0u16.to_be_bytes());
+        glyf.extend_from_slice(&[0x01, 0x01, 0x01, 0x01]);
+        for dx in [0i16, width, 0, -width] {
+            glyf.extend_from_slice(&dx.to_be_bytes());
+        }
+        for dy in [0i16, 0, 500, 0] {
+            glyf.extend_from_slice(&dy.to_be_bytes());
+        }
+
+        let mut loca = Vec::new();
+        loca.extend_from_slice(&0u32.to_be_bytes());
+        loca.extend_from_slice(&0u32.to_be_bytes());
+        loca.extend_from_slice(&(glyf.len() as u32).to_be_bytes());
+
+        vec![
+            (*b"cmap", cmap),
+            (*b"glyf", glyf),
+            (*b"head", head),
+            (*b"hhea", hhea),
+            (*b"hmtx", hmtx),
+            (*b"loca", loca),
+            (*b"maxp", maxp),
+        ]
+    }
+
+    fn minimal_two_face_ttc() -> Vec<u8> {
+        let f0 = single_glyph_tables(300);
+        let f1 = single_glyph_tables(700);
+        // TTC header (12 bytes) + 2 offsets (8 bytes) = 20 bytes
+        let dir0_off = 20usize;
+        let dir_size = 12 + 7 * 16;
+        let dir1_off = dir0_off + dir_size;
+        let mut data_off = dir1_off + dir_size;
+
+        let mut out = Vec::new();
+        out.extend_from_slice(b"ttcf");
+        out.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // major=1, minor=0
+        out.extend_from_slice(&2u32.to_be_bytes()); // numFonts=2
+        out.extend_from_slice(&(dir0_off as u32).to_be_bytes());
+        out.extend_from_slice(&(dir1_off as u32).to_be_bytes());
+
+        let mut table_data = Vec::new();
+        for tables in [&f0, &f1] {
+            out.extend_from_slice(b"\x00\x01\x00\x00");
+            out.extend_from_slice(&(tables.len() as u16).to_be_bytes());
+            out.extend_from_slice(&[0u8; 6]);
+            for (tag, bytes) in tables {
+                out.extend_from_slice(tag);
+                out.extend_from_slice(&0u32.to_be_bytes());
+                out.extend_from_slice(&(data_off as u32).to_be_bytes());
+                out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+                table_data.extend_from_slice(bytes);
+                data_off += bytes.len();
+            }
+        }
+        out.extend_from_slice(&table_data);
+        out
+    }
+
+    #[test]
+    fn ttc_selects_requested_face_and_rejects_out_of_range() {
+        let ttc = minimal_two_face_ttc();
+        let m0 = make_text_3d_ttf_face("A", &ttc, 10.0, 2.0, 0, 1).expect("face 0");
+        let m1 = make_text_3d_ttf_face("A", &ttc, 10.0, 2.0, 1, 1).expect("face 1");
+        let w0 = m0.aabb().max.x - m0.aabb().min.x;
+        let w1 = m1.aabb().max.x - m1.aabb().min.x;
+        assert!((w0 - 3.0).abs() < 1e-6, "face 0 width expected 3.0, got {w0}");
+        assert!((w1 - 7.0).abs() < 1e-6, "face 1 width expected 7.0, got {w1}");
+        let err = make_text_3d_ttf_face("A", &ttc, 10.0, 2.0, 2, 1)
+            .expect_err("face 2 must fail");
+        assert!(err.contains("out of range"), "unexpected error: {err}");
+    }
 }
