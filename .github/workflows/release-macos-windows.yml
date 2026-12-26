@@ -17,6 +17,8 @@ on:
 
 jobs:
   build:
+    # Guard: prevent accidental release builds/uploads from forks.
+    if: github.repository == 'wrong-nebula/sculta'
     name: ${{ matrix.asset }}
     runs-on: ${{ matrix.os }}
     permissions:
@@ -98,7 +100,7 @@ jobs:
             *.sha256
 
   attach:
-    if: github.event_name == 'release'
+    if: github.repository == 'wrong-nebula/sculta' && github.event_name == 'release'
     needs: build
     runs-on: ubuntu-latest
     permissions:
