@@ -27,17 +27,28 @@ pub(super) struct Frame {
 }
 
 impl Frame {
+    #[cfg(test)]
     pub fn new(camera: &Camera, mesh: &PolyMesh) -> Result<Self, String> {
+        Self::new_scaled(camera, mesh, 1)
+    }
+
+    pub(super) fn new_scaled(
+        camera: &Camera,
+        mesh: &PolyMesh,
+        scale_factor: usize,
+    ) -> Result<Self, String> {
         if !(1..=2048).contains(&camera.width) || !(1..=2048).contains(&camera.height) {
             return Err("camera width and height must each be in 1..=2048".into());
         }
+        let sf = scale_factor.max(1) as f64;
+        let width = camera.width as f64 * sf;
         let eye = Vec3::from_array(camera.eye);
         let direction = Vec3::from_array(camera.target) - eye;
         let axes = OrthoCam::from_dir(direction, Vec3::from_array(camera.up).normalized());
         if axes.right.len_sq() < 0.99 || !direction.len().is_finite() {
             return Err("eye, target and up must define a finite camera frame".into());
         }
-        let height = camera.height as f64;
+        let height = camera.height as f64 * sf;
         let (scale, perspective) = match (camera.ortho_height, camera.fov_y_degrees) {
             (Some(h), None) if h.is_finite() && h > 0.0 => (height / h, false),
             (None, Some(a)) if a > 0.0 && a < 180.0 => {
@@ -62,7 +73,7 @@ impl Frame {
         Ok(Self {
             axes,
             eye,
-            center: [camera.width as f64 * 0.5, height * 0.5],
+            center: [width * 0.5, height * 0.5],
             scale,
             perspective,
             near,
@@ -242,5 +253,42 @@ mod tests {
         );
         assert_eq!(tri.colors, [green; 3]);
         assert_eq!((tri.op_id, tri.mat_id), (4, 1));
+    }
+
+    #[test]
+    fn camera_aa_preserves_dimensions_and_supersamples() {
+        let mut mesh = crate::primitives::make_box(10.0, 10.0, 10.0, 1);
+        mesh.rotate_deg(15.0, 22.0, 31.0);
+        let camera = Camera {
+            eye: [24.0, -28.0, 18.0],
+            target: [0.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            width: 128,
+            height: 96,
+            ortho_height: None,
+            fov_y_degrees: Some(35.0),
+        };
+        let plain = super::super::render_camera_bytes_with_aa(
+            &mesh,
+            &camera,
+            super::super::PreviewFormat::Png,
+            false,
+        )
+        .expect("plain camera render");
+        let aa = super::super::render_camera_bytes_with_aa(
+            &mesh,
+            &camera,
+            super::super::PreviewFormat::Png,
+            true,
+        )
+        .expect("aa camera render");
+        let png_dims = |bytes: &[u8]| {
+            let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+            let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+            (w, h)
+        };
+        assert_eq!(png_dims(&plain), (128, 96));
+        assert_eq!(png_dims(&aa), (128, 96));
+        assert_ne!(plain, aa, "2x supersampled camera frame must differ from 1x");
     }
 }

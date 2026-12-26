@@ -4284,11 +4284,36 @@ pub fn render_camera_bytes(
     camera: &Camera,
     format: PreviewFormat,
 ) -> Result<Vec<u8>, String> {
-    let frame = Frame::new(camera, mesh)?;
+    render_camera_bytes_with_aa(mesh, camera, format, false)
+}
+
+/// Render a camera frame with optional 2x supersampled anti-aliasing.
+pub fn render_camera_bytes_with_aa(
+    mesh: &PolyMesh,
+    camera: &Camera,
+    format: PreviewFormat,
+    aa: bool,
+) -> Result<Vec<u8>, String> {
+    let ss = if aa && camera.width <= 2048 && camera.height <= 2048 {
+        2usize
+    } else {
+        1usize
+    };
+    let frame = Frame::new_scaled(camera, mesh, ss)?;
     let clipped = frame.clip(mesh);
     let vp = (0, 0, camera.width as i32, camera.height as i32);
-    render_framebuffer(&[PreviewPart::new(clipped.as_ref().unwrap_or(mesh))], (camera.width, camera.height),
-        &[("", frame.axes, vp)], PreviewOptions::default(), Some(&frame), format)
+    let opts = PreviewOptions {
+        aa,
+        ..PreviewOptions::default()
+    };
+    render_framebuffer(
+        &[PreviewPart::new(clipped.as_ref().unwrap_or(mesh))],
+        (camera.width, camera.height),
+        &[("", frame.axes, vp)],
+        opts,
+        Some(&frame),
+        format,
+    )
 }
 
 /// Only opaque named scenes supply multiple parts. Camera clipping and
@@ -5559,7 +5584,7 @@ fn render_framebuffer(
 
     RENDER_POOL.with(|pool| {
         let mut fb = pool.borrow_mut();
-        let ss = if options.aa && frame.is_none() && width <= 2048 && height <= 2048 {
+        let ss = if options.aa && width <= 2048 && height <= 2048 {
             2usize
         } else {
             1usize

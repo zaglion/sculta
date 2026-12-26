@@ -890,7 +890,6 @@ fn main() {
                 i += 2;
             }
             "--aa" => {
-                preset_option = true;
                 render_aa = true;
                 i += 1;
             }
@@ -1194,7 +1193,7 @@ fn main() {
                     let res = if let Some(ref path) = camera_path {
                         let mesh = if export_scene { scene.scene_mesh_view() } else { scene.mesh_view(None) }
                             .unwrap_or_else(|e| fail_output(format!("render failed: {e}")));
-                        camera::render(&mesh, path, format)
+                        camera::render(&mesh, path, format, render_aa)
                     } else if export_scene {
                         scene
                             .render_scene_preview(render_size, &render_view, preview_opts, format)
