@@ -14,20 +14,24 @@ Modified files relative to upstream `6b63c23` (2026-12-26)
 ------------------------------------------------------------
 - `crates/sculta-core/src/ttf.rs` — tag TTF/TTC `text3d` faces as `"text"`,
   add `tracking` parameter (`make_text_3d_ttf_tracked`,
-  `make_text_3d_ttf_face_tracked`), and add `.ttc` (`ttcf`) collection parsing
-  with `face_index` selection (`make_text_3d_ttf_face`).
+  `make_text_3d_ttf_face_tracked`), add `.ttc` (`ttcf`) collection parsing
+  with `face_index` selection (`make_text_3d_ttf_face`), and add `name`-table
+  lookup (`find_ttf_face_by_name`).
 - `crates/sculta-core/src/primitives.rs` — add `make_text_3d_tracked` for the
   built-in 5×7 font.
 - `crates/sculta-core/src/scene.rs` — demote `GRAZING_GAP` to `INFO`
   (`intended: display`) when either part carries `intent("display")`.
-- `crates/sculta-core/src/render.rs` — add `render_camera_bytes_with_aa` and
-  allow `ss = 2` supersampling with camera frames.
+- `crates/sculta-core/src/render.rs` — add `render_camera_bytes_with_aa`,
+  `render_camera_bytes_with_options`, `PreviewOptions::bg_color`, and allow
+  `ss = 2` supersampling with camera frames.
 - `crates/sculta-core/src/render/camera.rs` — add `Frame::new_scaled` for 2×
   supersampled camera projection.
-- `crates/sculta-lang/src/pipeline.rs` — accept `tracking=` and `face=` kwargs
-  on `text3d`/`text`.
-- `crates/sculta-cli/src/camera.rs` — pass `aa: bool` into camera rendering.
-- `crates/sculta-cli/src/main.rs` — allow `--aa` together with `--camera`.
+- `crates/sculta-lang/src/pipeline.rs` — accept `tracking=`, `face=`, and
+  `face_name=` kwargs on `text3d`/`text`.
+- `crates/sculta-cli/src/camera.rs` — pass `PreviewOptions` into camera
+  rendering.
+- `crates/sculta-cli/src/main.rs` — allow `--aa` together with `--camera`, and
+  add `--bg` and `--transparent` flags.
 - `README.md` — add a short fork banner pointing to `CHANGES.md` and `NOTICE`.
 - `.github/workflows/npm-publish.yml`, `.github/workflows/release-macos-windows.yml`,
   `.github/workflows/server-release.yml` — guard publish/release jobs with
