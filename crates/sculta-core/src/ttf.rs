@@ -493,5 +493,130 @@ pub fn make_text_3d_ttf(
         let cy = 0.5 * (bb.min.y + bb.max.y);
         combined.translate(Vec3::new(-cx, -cy, 0.0));
     }
+    combined.tag_all_faces("text");
     Ok(combined)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::invariants::{lint_part_invariants, LintOptions, MeshInvariants};
+
+    /// Build a minimal valid TrueType font in memory with one square glyph mapped to 'A' and 'B'.
+    fn minimal_two_glyph_ttf() -> Vec<u8> {
+        // head (54 bytes): unitsPerEm=1000 at offset 18, indexToLocFormat=1 (long) at offset 50
+        let mut head = vec![0u8; 54];
+        head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+        head[50..52].copy_from_slice(&1i16.to_be_bytes());
+
+        // maxp (6 bytes): numGlyphs=3 (gid 0 = .notdef, gid 1 = 'A', gid 2 = 'B')
+        let mut maxp = vec![0u8; 6];
+        maxp[4..6].copy_from_slice(&3u16.to_be_bytes());
+
+        // hhea (36 bytes): numberOfHMetrics=3 at offset 34
+        let mut hhea = vec![0u8; 36];
+        hhea[34..36].copy_from_slice(&3u16.to_be_bytes());
+
+        // hmtx (12 bytes): 3 glyphs, each advanceWidth=600, lsb=0
+        let mut hmtx = Vec::new();
+        for _ in 0..3 {
+            hmtx.extend_from_slice(&600u16.to_be_bytes());
+            hmtx.extend_from_slice(&0i16.to_be_bytes());
+        }
+
+        // cmap: format 12 subtable mapping 'A' -> gid 1 and 'B' -> gid 2
+        let mut cmap = Vec::new();
+        cmap.extend_from_slice(&0u16.to_be_bytes()); // version
+        cmap.extend_from_slice(&1u16.to_be_bytes()); // numTables
+        cmap.extend_from_slice(&3u16.to_be_bytes()); // platformID = Windows
+        cmap.extend_from_slice(&10u16.to_be_bytes()); // encodingID = Unicode full
+        cmap.extend_from_slice(&12u32.to_be_bytes()); // subtable offset
+        // format 12 header (16 bytes) + 1 group (12 bytes) = 28 bytes
+        cmap.extend_from_slice(&12u16.to_be_bytes()); // format
+        cmap.extend_from_slice(&0u16.to_be_bytes()); // reserved
+        cmap.extend_from_slice(&28u32.to_be_bytes()); // length
+        cmap.extend_from_slice(&0u32.to_be_bytes()); // language
+        cmap.extend_from_slice(&1u32.to_be_bytes()); // numGroups
+        cmap.extend_from_slice(&(b'A' as u32).to_be_bytes()); // startCharCode
+        cmap.extend_from_slice(&(b'B' as u32).to_be_bytes()); // endCharCode
+        cmap.extend_from_slice(&1u32.to_be_bytes()); // startGlyphID
+
+        // glyf: gid 0 empty; gid 1 and gid 2 each a simple 4-point square (0,0)-(400,500)
+        let mut square = Vec::new();
+        square.extend_from_slice(&1i16.to_be_bytes()); // numberOfContours = 1
+        square.extend_from_slice(&0i16.to_be_bytes()); // xMin
+        square.extend_from_slice(&0i16.to_be_bytes()); // yMin
+        square.extend_from_slice(&400i16.to_be_bytes()); // xMax
+        square.extend_from_slice(&500i16.to_be_bytes()); // yMax
+        square.extend_from_slice(&3u16.to_be_bytes()); // endPtsOfContours[0] = 3
+        square.extend_from_slice(&0u16.to_be_bytes()); // instructionLength = 0
+        square.extend_from_slice(&[0x01, 0x01, 0x01, 0x01]);
+        for dx in [0i16, 400, 0, -400] {
+            square.extend_from_slice(&dx.to_be_bytes());
+        }
+        for dy in [0i16, 0, 500, 0] {
+            square.extend_from_slice(&dy.to_be_bytes());
+        }
+        let mut glyf = Vec::with_capacity(square.len() * 2);
+        glyf.extend_from_slice(&square);
+        glyf.extend_from_slice(&square);
+
+        // loca (long): 4 offsets for 3 glyphs
+        let mut loca = Vec::new();
+        loca.extend_from_slice(&0u32.to_be_bytes());
+        loca.extend_from_slice(&0u32.to_be_bytes());
+        loca.extend_from_slice(&(square.len() as u32).to_be_bytes());
+        loca.extend_from_slice(&(glyf.len() as u32).to_be_bytes());
+
+        let tables: [([u8; 4], Vec<u8>); 7] = [
+            (*b"cmap", cmap),
+            (*b"glyf", glyf),
+            (*b"head", head),
+            (*b"hhea", hhea),
+            (*b"hmtx", hmtx),
+            (*b"loca", loca),
+            (*b"maxp", maxp),
+        ];
+
+        let mut out = Vec::new();
+        out.extend_from_slice(b"\x00\x01\x00\x00");
+        out.extend_from_slice(&(tables.len() as u16).to_be_bytes());
+        out.extend_from_slice(&[0u8; 6]); // searchRange, entrySelector, rangeShift
+
+        let mut data_off = 12 + tables.len() * 16;
+        for (tag, bytes) in &tables {
+            out.extend_from_slice(tag);
+            out.extend_from_slice(&0u32.to_be_bytes()); // checksum
+            out.extend_from_slice(&(data_off as u32).to_be_bytes());
+            out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+            data_off += bytes.len();
+        }
+        for (_, bytes) in &tables {
+            out.extend_from_slice(bytes);
+        }
+        out
+    }
+
+    #[test]
+    fn multi_glyph_ttf_tags_all_faces_as_text_without_floating_shell() {
+        let font = minimal_two_glyph_ttf();
+        let mesh = match make_text_3d_ttf("AB", &font, 10.0, 2.0, 1) {
+            Ok(m) => m,
+            Err(e) => panic!("synthetic TTF should extrude cleanly: {e}"),
+        };
+        let inv = MeshInvariants::compute(&mesh);
+        assert!(inv.watertight, "TTF text mesh must be watertight");
+        assert!(inv.components >= 2, "two glyphs should form multiple shells");
+        assert_eq!(
+            inv.tags.get("text").copied(),
+            Some(inv.faces),
+            "every face of TTF text3d must carry the \"text\" tag"
+        );
+        let mut findings = Vec::new();
+        lint_part_invariants("TTF_Label", &inv, 1, LintOptions::default(), &mut findings);
+        assert!(
+            !findings.iter().any(|f| f.code == "FLOATING_SHELL"),
+            "multi-glyph TTF text must not emit FLOATING_SHELL: {findings:?}"
+        );
+    }
 }
