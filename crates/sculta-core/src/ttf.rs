@@ -429,6 +429,121 @@ fn flatten_ttf_contour(pts: &[((f64, f64), bool)], steps: usize) -> Vec<(f64, f6
     out
 }
 
+/// Find the first face index in a TrueType/Collection byte buffer whose `name` table matches
+/// `face_name` (case-insensitive match against subfamily, full name, PostScript name, or family).
+pub fn find_ttf_face_by_name(data: &[u8], face_name: &str) -> Result<usize, String> {
+    let target = face_name.trim().to_ascii_lowercase();
+    if target.is_empty() {
+        return Err("font: face_name must not be empty".into());
+    }
+    let dirs: Vec<usize> = if data.len() >= 12 && &data[0..4] == b"ttcf" {
+        let num_fonts = u32_be(data, 8).ok_or("font: truncated TTC header")? as usize;
+        let mut out = Vec::with_capacity(num_fonts);
+        for i in 0..num_fonts {
+            out.push(
+                u32_be(data, 12 + i * 4)
+                    .ok_or("font: truncated TTC offset table")? as usize,
+            );
+        }
+        out
+    } else if data.len() >= 12 {
+        vec![0]
+    } else {
+        return Err("font: file too short to be a TrueType (.ttf/.ttc) font".into());
+    };
+
+    let mut available: Vec<String> = Vec::new();
+    let mut family_match: Option<usize> = None;
+
+    for (idx, &dir_off) in dirs.iter().enumerate() {
+        let Some(num_tables) = u16_be(data, dir_off + 4) else {
+            continue;
+        };
+        let mut name_table: Option<&[u8]> = None;
+        for i in 0..(num_tables as usize) {
+            let rec = dir_off + 12 + i * 16;
+            let Some(tag) = data.get(rec..rec + 4) else {
+                break;
+            };
+            if tag == b"name" {
+                let (Some(off), Some(len)) = (u32_be(data, rec + 8), u32_be(data, rec + 12))
+                else {
+                    break;
+                };
+                name_table = data.get(off as usize..(off as usize).saturating_add(len as usize));
+                break;
+            }
+        }
+        let Some(nt) = name_table else {
+            continue;
+        };
+        let (Some(count), Some(str_off)) = (u16_be(nt, 2), u16_be(nt, 4)) else {
+            continue;
+        };
+        let str_base = str_off as usize;
+        let mut sub_label = None;
+        let mut full_label = None;
+        for i in 0..(count as usize) {
+            let rec = 6 + i * 12;
+            let (Some(pid), Some(name_id), Some(len), Some(off)) = (
+                u16_be(nt, rec),
+                u16_be(nt, rec + 6),
+                u16_be(nt, rec + 8),
+                u16_be(nt, rec + 10),
+            ) else {
+                break;
+            };
+            if !matches!(name_id, 1 | 2 | 4 | 6) {
+                continue;
+            }
+            let s0 = str_base.saturating_add(off as usize);
+            let Some(raw) = nt.get(s0..s0.saturating_add(len as usize)) else {
+                continue;
+            };
+            let decoded = if pid == 0 || pid == 3 {
+                let units: Vec<u16> = raw
+                    .chunks_exact(2)
+                    .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                    .collect();
+                String::from_utf16_lossy(&units)
+            } else if pid == 1 {
+                raw.iter().map(|&b| b as char).collect()
+            } else {
+                continue;
+            };
+            let trimmed = decoded.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if name_id == 2 && sub_label.is_none() {
+                sub_label = Some(trimmed.to_string());
+            } else if name_id == 4 && full_label.is_none() {
+                full_label = Some(trimmed.to_string());
+            }
+            if trimmed.to_ascii_lowercase() == target {
+                if matches!(name_id, 2 | 4 | 6) {
+                    return Ok(idx);
+                }
+                if family_match.is_none() {
+                    family_match = Some(idx);
+                }
+            }
+        }
+        if let Some(label) = full_label.or(sub_label) {
+            available.push(format!("{idx}: {label}"));
+        }
+    }
+    if let Some(idx) = family_match {
+        return Ok(idx);
+    }
+    let avail = if available.is_empty() {
+        "(none found in 'name' table)".to_string()
+    } else {
+        available.join(", ")
+    };
+    Err(format!("font: no face named '{face_name}' found (available: {avail})"))
+}
+
 /// Extrude UTF-8 `text` using a TrueType (`.ttf` / `.ttc`) font byte buffer into a watertight [`PolyMesh`] (#386).
 pub fn make_text_3d_ttf(
     text: &str,
@@ -644,5 +759,74 @@ mod tests {
         let err = make_text_3d_ttf_face("A", &ttc, 10.0, 2.0, 2, 1)
             .expect_err("face 2 must fail");
         assert!(err.contains("out of range"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn ttc_finds_face_by_name_table() {
+        fn build_name_table(subfamily: &str, full: &str) -> Vec<u8> {
+            let enc = |s: &str| -> Vec<u8> {
+                s.encode_utf16().flat_map(|u| u.to_be_bytes()).collect()
+            };
+            let s2 = enc(subfamily);
+            let s4 = enc(full);
+            let mut nt = Vec::new();
+            nt.extend_from_slice(&0u16.to_be_bytes()); // format
+            nt.extend_from_slice(&2u16.to_be_bytes()); // count
+            nt.extend_from_slice(&(6u16 + 24).to_be_bytes()); // stringOffset
+            // record 0: subfamily (nameID 2)
+            nt.extend_from_slice(&3u16.to_be_bytes()); // platformID=3
+            nt.extend_from_slice(&1u16.to_be_bytes()); // encodingID=1
+            nt.extend_from_slice(&0x0409u16.to_be_bytes()); // lang=en-US
+            nt.extend_from_slice(&2u16.to_be_bytes()); // nameID=2
+            nt.extend_from_slice(&(s2.len() as u16).to_be_bytes());
+            nt.extend_from_slice(&0u16.to_be_bytes());
+            // record 1: full name (nameID 4)
+            nt.extend_from_slice(&3u16.to_be_bytes());
+            nt.extend_from_slice(&1u16.to_be_bytes());
+            nt.extend_from_slice(&0x0409u16.to_be_bytes());
+            nt.extend_from_slice(&4u16.to_be_bytes());
+            nt.extend_from_slice(&(s4.len() as u16).to_be_bytes());
+            nt.extend_from_slice(&(s2.len() as u16).to_be_bytes());
+            nt.extend_from_slice(&s2);
+            nt.extend_from_slice(&s4);
+            nt
+        }
+
+        let mut f0 = single_glyph_tables(300);
+        f0.push((*b"name", build_name_table("Regular", "Demo Regular")));
+        let mut f1 = single_glyph_tables(700);
+        f1.push((*b"name", build_name_table("Bold", "Demo Bold")));
+
+        let dir0_off = 20usize;
+        let dir_size = 12 + 8 * 16;
+        let dir1_off = dir0_off + dir_size;
+        let mut data_off = dir1_off + dir_size;
+        let mut ttc = Vec::new();
+        ttc.extend_from_slice(b"ttcf");
+        ttc.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+        ttc.extend_from_slice(&2u32.to_be_bytes());
+        ttc.extend_from_slice(&(dir0_off as u32).to_be_bytes());
+        ttc.extend_from_slice(&(dir1_off as u32).to_be_bytes());
+        let mut table_data = Vec::new();
+        for tables in [&f0, &f1] {
+            ttc.extend_from_slice(b"\x00\x01\x00\x00");
+            ttc.extend_from_slice(&(tables.len() as u16).to_be_bytes());
+            ttc.extend_from_slice(&[0u8; 6]);
+            for (tag, bytes) in tables {
+                ttc.extend_from_slice(tag);
+                ttc.extend_from_slice(&0u32.to_be_bytes());
+                ttc.extend_from_slice(&(data_off as u32).to_be_bytes());
+                ttc.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+                table_data.extend_from_slice(bytes);
+                data_off += bytes.len();
+            }
+        }
+        ttc.extend_from_slice(&table_data);
+
+        assert_eq!(find_ttf_face_by_name(&ttc, "regular").unwrap(), 0);
+        assert_eq!(find_ttf_face_by_name(&ttc, "Bold").unwrap(), 1);
+        assert_eq!(find_ttf_face_by_name(&ttc, "Demo Bold").unwrap(), 1);
+        let err = find_ttf_face_by_name(&ttc, "Italic").unwrap_err();
+        assert!(err.contains("Demo Bold"), "error should list available faces: {err}");
     }
 }
