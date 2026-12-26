@@ -328,4 +328,41 @@ mod tests {
         assert_eq!(dark[25], 2, "solid bg PNG should be RGB");
         assert_eq!(rgba[25], 6, "transparent PNG should be RGBA");
     }
+
+    #[test]
+    fn camera_supports_bg_vertical_gradient() {
+        let mesh = crate::primitives::make_box(2.0, 2.0, 2.0, 1);
+        let camera = Camera {
+            eye: [0.0, -40.0, 0.0],
+            target: [0.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            width: 48,
+            height: 48,
+            ortho_height: None,
+            fov_y_degrees: Some(35.0),
+        };
+        let solid = super::super::render_camera_bytes_with_options(
+            &mesh,
+            &camera,
+            super::super::PreviewOptions {
+                bg_color: Some([38, 52, 64]),
+                ..Default::default()
+            },
+            super::super::PreviewFormat::Png,
+        )
+        .expect("solid");
+        let grad = super::super::render_camera_bytes_with_options(
+            &mesh,
+            &camera,
+            super::super::PreviewOptions {
+                bg_color: Some([38, 52, 64]),
+                bg_bottom_color: Some([15, 20, 26]),
+                ..Default::default()
+            },
+            super::super::PreviewFormat::Png,
+        )
+        .expect("gradient");
+        assert_eq!(grad[25], 2, "gradient PNG should be RGB");
+        assert_ne!(solid, grad, "vertical gradient must differ from solid bg");
+    }
 }

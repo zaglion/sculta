@@ -718,6 +718,7 @@ fn main() {
     let mut render_aa = false;
     let mut render_transparent = false;
     let mut render_bg: Option<[u8; 3]> = None;
+    let mut render_bg_bottom: Option<[u8; 3]> = None;
     let mut camera_path = None;
     let mut turntable_frames: Option<usize> = None;
     let mut preset_option = false;
@@ -901,34 +902,54 @@ fn main() {
             }
             "--bg" => {
                 let Some(val) = option_value(&args, i) else {
-                    eprintln!("ERR: --bg requires #RRGGBB or R,G,B");
+                    eprintln!("ERR: --bg requires #RRGGBB, R,G,B, or #TOP,#BOTTOM");
                     process::exit(2);
                 };
-                let parsed = if let Some(hex) = val.strip_prefix('#') {
-                    if hex.len() == 6 {
-                        u8::from_str_radix(&hex[0..2], 16)
-                            .ok()
-                            .zip(u8::from_str_radix(&hex[2..4], 16).ok())
-                            .zip(u8::from_str_radix(&hex[4..6], 16).ok())
-                            .map(|((r, g), b)| [r, g, b])
+                let parse_rgb = |s: &str| -> Option<[u8; 3]> {
+                    let s = s.trim();
+                    if let Some(hex) = s.strip_prefix('#') {
+                        if hex.len() == 6 {
+                            u8::from_str_radix(&hex[0..2], 16)
+                                .ok()
+                                .zip(u8::from_str_radix(&hex[2..4], 16).ok())
+                                .zip(u8::from_str_radix(&hex[4..6], 16).ok())
+                                .map(|((r, g), b)| [r, g, b])
+                        } else {
+                            None
+                        }
                     } else {
-                        None
+                        let parts: Vec<Option<u8>> = s
+                            .split(',')
+                            .map(|p| p.trim().parse::<u8>().ok())
+                            .collect();
+                        if parts.len() == 3 {
+                            parts[0].zip(parts[1]).zip(parts[2]).map(|((r, g), b)| [r, g, b])
+                        } else {
+                            None
+                        }
+                    }
+                };
+                let (top_s, bot_s) = if let Some((a, b)) = val.split_once(';') {
+                    (a, Some(b))
+                } else if val.starts_with('#') {
+                    if let Some((a, b)) = val.split_once(',') {
+                        (a, Some(b))
+                    } else {
+                        (val.as_str(), None)
                     }
                 } else {
-                    let parts: Vec<Option<u8>> = val
-                        .split(',')
-                        .map(|s| s.trim().parse::<u8>().ok())
-                        .collect();
-                    if parts.len() == 3 {
-                        parts[0].zip(parts[1]).zip(parts[2]).map(|((r, g), b)| [r, g, b])
-                    } else {
-                        None
-                    }
+                    (val.as_str(), None)
                 };
-                render_bg = Some(parsed.unwrap_or_else(|| {
-                    eprintln!("ERR: invalid --bg '{val}' (expected #RRGGBB or R,G,B in 0..=255)");
+                render_bg = Some(parse_rgb(top_s).unwrap_or_else(|| {
+                    eprintln!("ERR: invalid --bg '{val}' (expected #RRGGBB, R,G,B, or #TOP,#BOTTOM)");
                     process::exit(2);
                 }));
+                render_bg_bottom = bot_s.map(|b| {
+                    parse_rgb(b).unwrap_or_else(|| {
+                        eprintln!("ERR: invalid --bg gradient stop '{b}' in '{val}'");
+                        process::exit(2);
+                    })
+                });
                 i += 2;
             }
             "--strict" => {
@@ -1227,6 +1248,7 @@ fn main() {
                         aa: render_aa,
                         transparent: render_transparent,
                         bg_color: render_bg,
+                        bg_bottom_color: render_bg_bottom,
                         unit_label: Some(scene.unit.symbol()),
                         ..Default::default()
                     };
