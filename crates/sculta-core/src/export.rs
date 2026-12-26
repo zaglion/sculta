@@ -5620,6 +5620,29 @@ pub fn export_mesh_bytes_with_unit(
 ///
 /// Locates Blender via `BLENDER_BIN`, then `blender` on `PATH`, and on macOS falls back to
 /// `/Applications/Blender.app/Contents/MacOS/Blender`.
+/// Build the embedded Blender Python expression used by [`write_blend_from_glb_bytes`].
+#[cfg(not(target_arch = "wasm32"))]
+fn blend_bridge_python_expr(tmp_glb: &Path, abs_out: &Path, post_script: Option<&Path>) -> String {
+    match post_script {
+        Some(post) => format!(
+            "import bpy, runpy; bpy.ops.wm.read_factory_settings(use_empty=True); \
+             bpy.ops.import_scene.gltf(filepath={:?}); \
+             runpy.run_path({:?}, run_name='__main__'); \
+             bpy.ops.wm.save_as_mainfile(filepath={:?})",
+            tmp_glb.to_string_lossy(),
+            post.to_string_lossy(),
+            abs_out.to_string_lossy()
+        ),
+        None => format!(
+            "import bpy; bpy.ops.wm.read_factory_settings(use_empty=True); \
+             bpy.ops.import_scene.gltf(filepath={:?}); \
+             bpy.ops.wm.save_as_mainfile(filepath={:?})",
+            tmp_glb.to_string_lossy(),
+            abs_out.to_string_lossy()
+        ),
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_blend_from_glb_bytes(glb_bytes: &[u8], out: &Path) -> Result<(), String> {
     use std::process::Command;
@@ -5650,13 +5673,29 @@ pub fn write_blend_from_glb_bytes(glb_bytes: &[u8], out: &Path) -> Result<(), St
     std::fs::write(&tmp_glb, glb_bytes)
         .map_err(|e| format!("write temp glb {}: {e}", tmp_glb.display()))?;
 
-    let py = format!(
-        "import bpy; bpy.ops.wm.read_factory_settings(use_empty=True); \
-         bpy.ops.import_scene.gltf(filepath={:?}); \
-         bpy.ops.wm.save_as_mainfile(filepath={:?})",
-        tmp_glb.to_string_lossy(),
-        abs_out.to_string_lossy()
-    );
+    let post_script = match std::env::var("SCULTA_BLEND_POST") {
+        Ok(v) if !v.trim().is_empty() => {
+            let p = Path::new(v.trim());
+            let abs = if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                std::env::current_dir()
+                    .map_err(|e| format!("resolve current dir: {e}"))?
+                    .join(p)
+            };
+            if !abs.is_file() {
+                let _ = std::fs::remove_file(&tmp_glb);
+                return Err(format!(
+                    "SCULTA_BLEND_POST script not found: {}",
+                    abs.display()
+                ));
+            }
+            Some(abs)
+        }
+        _ => None,
+    };
+
+    let py = blend_bridge_python_expr(&tmp_glb, &abs_out, post_script.as_deref());
 
     let candidates: Vec<String> = match std::env::var("BLENDER_BIN") {
         Ok(v) if !v.trim().is_empty() => vec![v],
@@ -6579,5 +6618,24 @@ mod tests {
         let _gb = write_glb_bytes(&bx, true).expect("gb");
         let g2 = write_glb_bytes(&flange, true).expect("g2");
         assert_eq!(g1, g2);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn blend_bridge_python_expr_includes_optional_post_script() {
+        let glb = Path::new("in.glb");
+        let out = Path::new("out.blend");
+        let plain = blend_bridge_python_expr(glb, out, None);
+        assert!(!plain.contains("runpy"));
+        assert!(plain.contains("import_scene.gltf"));
+        assert!(plain.contains("save_as_mainfile"));
+
+        let hooked = blend_bridge_python_expr(glb, out, Some(Path::new("studio.py")));
+        assert!(hooked.contains("runpy.run_path"));
+        assert!(hooked.contains("studio.py"));
+        let pos_import = hooked.find("import_scene.gltf").unwrap();
+        let pos_post = hooked.find("runpy.run_path").unwrap();
+        let pos_save = hooked.find("save_as_mainfile").unwrap();
+        assert!(pos_import < pos_post && pos_post < pos_save);
     }
 }
