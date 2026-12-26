@@ -1533,8 +1533,8 @@ fn allowed_call_kwargs(name: &str) -> Option<&'static [&'static str]> {
         "thread" | "helix" => &["r_minor", "r_min", "r_in", "r0", "r", "r_major", "r_maj", "r_out", "r1", "major", "minor", "pitch", "p", "turns", "n", "length", "h", "height", "segs", "segments", "rot", "rotate", "at", "center", "z0"],
         "sweep" => &["profile", "path", "closed", "scale_end", "taper", "scales", "cap", "twist", "twist_deg", "up", "rot", "rotate", "at", "center", "z0"],
         "text3d" | "text" => &[
-            "text", "size", "h", "height", "depth", "d", "t", "font", "fontfile", "tracking",
-            "rot", "rotate", "at", "center", "z0",
+            "text", "size", "h", "height", "depth", "d", "t", "font", "fontfile", "face",
+            "tracking", "rot", "rotate", "at", "center", "z0",
         ],
         "gear" => &[
             "teeth", "z", "n", "module", "m", "h", "height", "pressure_angle", "pa",
@@ -5915,15 +5915,28 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_str(&ctx))
                     .transpose()?;
                 if let Some(fp) = font_path {
+                    let face_index = match kw.get("face") {
+                        Some(v) => {
+                            let n = v.as_num(&ctx)?;
+                            if !n.is_finite() || n < 0.0 || n.fract() != 0.0 {
+                                return Err(format!(
+                                    "{ctx}: face index must be a non-negative integer (got {n})"
+                                ));
+                            }
+                            n as usize
+                        }
+                        None => 0,
+                    };
                     let font_bytes = self
                         .scene
                         .read_sandboxed_asset_bytes(fp)
                         .map_err(|e| format!("{ctx}: {e}"))?;
-                    sculta_core::ttf::make_text_3d_ttf_tracked(
+                    sculta_core::ttf::make_text_3d_ttf_face_tracked(
                         txt,
                         &font_bytes,
                         h,
                         d,
+                        face_index,
                         tracking,
                         op_id,
                     )
