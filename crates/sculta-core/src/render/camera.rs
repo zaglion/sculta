@@ -328,4 +328,39 @@ mod tests {
         assert_eq!(dark[25], 2, "solid bg PNG should be RGB");
         assert_eq!(rgba[25], 6, "transparent PNG should be RGBA");
     }
+
+    #[test]
+    fn camera_supports_custom_studio_rig_config() {
+        let mesh = crate::primitives::make_sphere(5.0, 24, 16, 1);
+        let camera = Camera {
+            eye: [0.0, -25.0, 0.0],
+            target: [0.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            width: 64,
+            height: 64,
+            ortho_height: None,
+            fov_y_degrees: Some(35.0),
+        };
+        let default_png = super::super::render_camera_bytes_with_options(
+            &mesh,
+            &camera,
+            super::super::PreviewOptions::default(),
+            super::super::PreviewFormat::Png,
+        )
+        .expect("default rig");
+        let moody_rig: super::super::StudioRigConfig =
+            serde_json::from_str(r#"{"key_intensity":4.2,"fill_intensity":0.05,"env_strength":0.2}"#)
+                .expect("valid studio rig json");
+        let moody_png = super::super::render_camera_bytes_with_options(
+            &mesh,
+            &camera,
+            super::super::PreviewOptions {
+                studio: Some(moody_rig),
+                ..Default::default()
+            },
+            super::super::PreviewFormat::Png,
+        )
+        .expect("custom rig");
+        assert_ne!(default_png, moody_png, "custom StudioRigConfig must alter shading");
+    }
 }

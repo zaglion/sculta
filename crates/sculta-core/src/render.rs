@@ -92,6 +92,35 @@ fn v3_f32(v: Vec3) -> [f32; 3] {
     [v.x as f32, v.y as f32, v.z as f32]
 }
 
+/// User-configurable 3-point + softbox studio rig loaded via `--studio rig.json`.
+///
+/// Light directions are in camera space (`[right, up, fwd]`) and normalized automatically.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct StudioRigConfig {
+    pub key_dir: [f32; 3],
+    pub fill_dir: [f32; 3],
+    pub rim_dir: [f32; 3],
+    pub key_intensity: f32,
+    pub fill_intensity: f32,
+    pub rim_intensity: f32,
+    pub env_strength: f32,
+}
+
+impl Default for StudioRigConfig {
+    fn default() -> Self {
+        Self {
+            key_dir: [0.48, 0.62, -0.62],
+            fill_dir: [-0.66, 0.30, -0.52],
+            rim_dir: [-0.32, 0.72, 0.62],
+            key_intensity: 2.35,
+            fill_intensity: 0.48,
+            rim_intensity: 0.85,
+            env_strength: 1.0,
+        }
+    }
+}
+
 /// Achromatic studio 3-point + procedural softbox environment rig per camera view.
 #[derive(Clone, Copy)]
 struct StudioRig {
@@ -100,19 +129,36 @@ struct StudioRig {
     key_dir: [f32; 3],
     fill_dir: [f32; 3],
     rim_dir: [f32; 3],
+    key_intensity: f32,
+    fill_intensity: f32,
+    rim_intensity: f32,
+    env_strength: f32,
 }
 
 impl StudioRig {
     fn from_cam(cam: OrthoCam) -> Self {
-        let key_dir = (cam.right * 0.48 + cam.up * 0.62 - cam.fwd * 0.62).normalized();
-        let fill_dir = (-cam.right * 0.66 + cam.up * 0.30 - cam.fwd * 0.52).normalized();
-        let rim_dir = (-cam.right * 0.32 + cam.up * 0.72 + cam.fwd * 0.62).normalized();
+        Self::from_cam_with_config(cam, StudioRigConfig::default())
+    }
+
+    fn from_cam_with_config(cam: OrthoCam, cfg: StudioRigConfig) -> Self {
+        let dir = |d: [f32; 3]| {
+            v3_f32(
+                (cam.right * f64::from(d[0])
+                    + cam.up * f64::from(d[1])
+                    + cam.fwd * f64::from(d[2]))
+                .normalized(),
+            )
+        };
         Self {
             right: v3_f32(cam.right),
             up: v3_f32(cam.up),
-            key_dir: v3_f32(key_dir),
-            fill_dir: v3_f32(fill_dir),
-            rim_dir: v3_f32(rim_dir),
+            key_dir: dir(cfg.key_dir),
+            fill_dir: dir(cfg.fill_dir),
+            rim_dir: dir(cfg.rim_dir),
+            key_intensity: cfg.key_intensity.max(0.0),
+            fill_intensity: cfg.fill_intensity.max(0.0),
+            rim_intensity: cfg.rim_intensity.max(0.0),
+            env_strength: cfg.env_strength.max(0.0),
         }
     }
 
@@ -128,7 +174,7 @@ impl StudioRig {
         let horizon_dip = 0.14 * (1.0 - smoothstep(0.0, 0.22, rv.abs()));
         let sharp = (sky + top_box + key_card + fill_card - horizon_dip).max(0.10);
         let blur = (roughness * roughness).clamp(0.0, 1.0);
-        sharp + (0.56 - sharp) * blur
+        (sharp + (0.56 - sharp) * blur) * self.env_strength
     }
 }
 
@@ -194,9 +240,9 @@ impl PbrMat {
 
         let mut lo = [0.0f32; 3];
         let lights = [
-            (rig.key_dir, 2.35f32),
-            (rig.fill_dir, 0.48f32),
-            (rig.rim_dir, 0.85f32),
+            (rig.key_dir, rig.key_intensity),
+            (rig.fill_dir, rig.fill_intensity),
+            (rig.rim_dir, rig.rim_intensity),
         ];
         for (l, rad) in lights {
             let ndotl = dot3(n, l);
@@ -4235,6 +4281,8 @@ pub struct PreviewOptions {
     pub crease_angle_deg: Option<f64>,
     /// Optional solid RGB background color overriding the default white studio gradient.
     pub bg_color: Option<[u8; 3]>,
+    /// Optional custom 3-point + softbox lighting rig loaded via `--studio rig.json`.
+    pub studio: Option<StudioRigConfig>,
 }
 
 /// Available preview codecs. Explicit PNG entry points always remain lossless.
@@ -5619,6 +5667,7 @@ fn render_framebuffer(
         #[cfg(not(target_arch = "wasm32"))]
         let rendered_parallel = ss == 1
             && options.mode == RenderMode::Shaded
+            && options.studio.is_none()
             && full_vp_coverage
             && views.len() == 4
             && frame.is_none()
@@ -5760,7 +5809,10 @@ fn render_framebuffer(
                         ((cy + half_v).ceil() as i32 + 2).min(vp.3),
                     )
                 };
-                let rig = StudioRig::from_cam(*cam);
+                let rig = match options.studio {
+                    Some(cfg) => StudioRig::from_cam_with_config(*cam, cfg),
+                    None => StudioRig::from_cam(*cam),
+                };
                 let persp_frame = frame.filter(|f| f.perspective);
                 let paint_frame = |g: TriGeom| {
                     persp_frame.filter(|_| !g.uniform_base())
