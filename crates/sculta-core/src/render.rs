@@ -4279,8 +4279,10 @@ pub struct PreviewOptions {
     pub aa: bool,
     /// Optional explicit dihedral crease-angle threshold in degrees for feature-edge lines (#788).
     pub crease_angle_deg: Option<f64>,
-    /// Optional solid RGB background color overriding the default white studio gradient.
+    /// Optional solid RGB background color (or top stop when `bg_bottom_color` is set).
     pub bg_color: Option<[u8; 3]>,
+    /// Optional bottom RGB stop for a vertical studio background gradient (`bg_color` → `bg_bottom_color`).
+    pub bg_bottom_color: Option<[u8; 3]>,
     /// Optional custom 3-point + softbox lighting rig loaded via `--studio rig.json`.
     pub studio: Option<StudioRigConfig>,
 }
@@ -5710,9 +5712,21 @@ fn render_framebuffer(
             let mut projected_parts = Vec::new();
             let alpha_dirty_ready =
                 fb.reset_for_frame(rw, rh, !skip_bg, options.transparent, full_vp_coverage);
-            if let Some([r, g, b]) = options.bg_color {
+            if let Some([r0, g0, b0]) = options.bg_color {
                 if !skip_bg {
-                    Framebuffer::fill_rgb_span(&mut fb.rgb, r, g, b);
+                    if let Some([r1, g1, b1]) = options.bg_bottom_color {
+                        let denom = (rh.saturating_sub(1)).max(1) as f32;
+                        for y in 0..rh {
+                            let t = y as f32 / denom;
+                            let r = (r0 as f32 + (r1 as f32 - r0 as f32) * t).round() as u8;
+                            let g = (g0 as f32 + (g1 as f32 - g0 as f32) * t).round() as u8;
+                            let b = (b0 as f32 + (b1 as f32 - b0 as f32) * t).round() as u8;
+                            let row = y * rw * 3;
+                            Framebuffer::fill_rgb_span(&mut fb.rgb[row..row + rw * 3], r, g, b);
+                        }
+                    } else {
+                        Framebuffer::fill_rgb_span(&mut fb.rgb, r0, g0, b0);
+                    }
                     fb.bg_valid = false;
                     fb.row_bounds_valid = false;
                     fb.dirty_overflow = true;
