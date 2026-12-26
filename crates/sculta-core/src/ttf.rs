@@ -415,11 +415,26 @@ pub fn make_text_3d_ttf(
     depth: f64,
     op_id: u32,
 ) -> Result<PolyMesh, String> {
+    make_text_3d_ttf_tracked(text, font_bytes, height, depth, 0.0, op_id)
+}
+
+/// Like [`make_text_3d_ttf`], adding `tracking` (in model units) between successive glyph advances.
+pub fn make_text_3d_ttf_tracked(
+    text: &str,
+    font_bytes: &[u8],
+    height: f64,
+    depth: f64,
+    tracking: f64,
+    op_id: u32,
+) -> Result<PolyMesh, String> {
     if !height.is_finite() || height <= 1e-6 {
         return Err(format!("text3d: height must be finite and > 0 (got {height})"));
     }
     if !depth.is_finite() || depth <= 1e-6 {
         return Err(format!("text3d: depth must be finite and > 0 (got {depth})"));
+    }
+    if !tracking.is_finite() {
+        return Err(format!("text3d: tracking must be finite (got {tracking})"));
     }
     let font = FontTables::parse(font_bytes)?;
     let scale = height / font.units_per_em;
@@ -480,7 +495,7 @@ pub fn make_text_3d_ttf(
                 rendered_any = true;
             }
         }
-        pen_x += adv;
+        pen_x += adv + tracking;
     }
 
     if !rendered_any {
@@ -502,7 +517,7 @@ mod tests {
     use super::*;
     use crate::invariants::{lint_part_invariants, LintOptions, MeshInvariants};
 
-    /// Build a minimal valid TrueType font in memory with one square glyph mapped to 'A' and 'B'.
+    /// Build a minimal valid TrueType font in memory with square glyphs mapped to 'A' and 'B'.
     fn minimal_two_glyph_ttf() -> Vec<u8> {
         // head (54 bytes): unitsPerEm=1000 at offset 18, indexToLocFormat=1 (long) at offset 50
         let mut head = vec![0u8; 54];
@@ -617,6 +632,20 @@ mod tests {
         assert!(
             !findings.iter().any(|f| f.code == "FLOATING_SHELL"),
             "multi-glyph TTF text must not emit FLOATING_SHELL: {findings:?}"
+        );
+    }
+
+    #[test]
+    fn ttf_tracking_widens_advance_between_glyphs() {
+        let font = minimal_two_glyph_ttf();
+        let tight = make_text_3d_ttf_tracked("AB", &font, 10.0, 2.0, 0.0, 1).expect("tight");
+        let wide = make_text_3d_ttf_tracked("AB", &font, 10.0, 2.0, 3.5, 1).expect("wide");
+        let w_tight = tight.aabb().max.x - tight.aabb().min.x;
+        let w_wide = wide.aabb().max.x - wide.aabb().min.x;
+        assert!(
+            ((w_wide - w_tight) - 3.5).abs() < 1e-6,
+            "expected width delta 3.5, got {w_wide} - {w_tight} = {}",
+            w_wide - w_tight
         );
     }
 }

@@ -2572,6 +2572,20 @@ pub fn make_sweep_with_up(
 /// Watertight 3D extruded block-stroke typography centered in XY, resting on z in [0, depth].
 /// Supports A-Z, 0-9, '-', '.', '_', ':' and spaces for embossed/debossed CAD labels.
 pub fn make_text_3d(text: &str, height: f64, depth: f64, op_id: u32) -> Result<PolyMesh, String> {
+    make_text_3d_tracked(text, height, depth, 0.0, op_id)
+}
+
+/// Like [`make_text_3d`], adding `tracking` (in model units) between adjacent characters.
+pub fn make_text_3d_tracked(
+    text: &str,
+    height: f64,
+    depth: f64,
+    tracking: f64,
+    op_id: u32,
+) -> Result<PolyMesh, String> {
+    if !tracking.is_finite() {
+        return Err(format!("text3d: tracking must be finite (got {tracking})"));
+    }
     if text.trim().is_empty() {
         return Err("text3d requires non-empty text".into());
     }
@@ -2712,8 +2726,8 @@ pub fn make_text_3d(text: &str, height: f64, depth: f64, op_id: u32) -> Result<P
         ));
     }
     let cell = height / 7.0;
-    let pitch_x = cell * 6.0;
-    let total_w = (chars.len() as f64) * pitch_x - cell;
+    let pitch_x = cell * 6.0 + tracking;
+    let total_w = (chars.len() as f64) * pitch_x - cell - tracking;
     let x_off = -0.5 * total_w;
     let y_off = -0.5 * height;
 

@@ -1533,7 +1533,7 @@ fn allowed_call_kwargs(name: &str) -> Option<&'static [&'static str]> {
         "thread" | "helix" => &["r_minor", "r_min", "r_in", "r0", "r", "r_major", "r_maj", "r_out", "r1", "major", "minor", "pitch", "p", "turns", "n", "length", "h", "height", "segs", "segments", "rot", "rotate", "at", "center", "z0"],
         "sweep" => &["profile", "path", "closed", "scale_end", "taper", "scales", "cap", "twist", "twist_deg", "up", "rot", "rotate", "at", "center", "z0"],
         "text3d" | "text" => &[
-            "text", "size", "h", "height", "depth", "d", "t", "font", "fontfile",
+            "text", "size", "h", "height", "depth", "d", "t", "font", "fontfile", "tracking",
             "rot", "rotate", "at", "center", "z0",
         ],
         "gear" => &[
@@ -5905,6 +5905,10 @@ impl<'a> Parser<'a> {
                     .as_str(&ctx)?;
                 let h = get_num_any(1, &["size", "h", "height"], Some(0.5))?;
                 let d = get_num_any(2, &["depth", "d", "t"], Some(0.1))?;
+                let tracking = match kw.get("tracking") {
+                    Some(v) => v.as_num(&ctx)?,
+                    None => 0.0,
+                };
                 let font_path = kw
                     .get_any(&["font", "fontfile"])
                     .or(pos.get(3))
@@ -5915,11 +5919,20 @@ impl<'a> Parser<'a> {
                         .scene
                         .read_sandboxed_asset_bytes(fp)
                         .map_err(|e| format!("{ctx}: {e}"))?;
-                    sculta_core::ttf::make_text_3d_ttf(txt, &font_bytes, h, d, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?
+                    sculta_core::ttf::make_text_3d_ttf_tracked(
+                        txt,
+                        &font_bytes,
+                        h,
+                        d,
+                        tracking,
+                        op_id,
+                    )
+                    .map_err(|e| format!("{ctx}: {e}"))?
                 } else {
-                    let mesh = sculta_core::primitives::make_text_3d(txt, h, d, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?;
+                    let mesh = sculta_core::primitives::make_text_3d_tracked(
+                        txt, h, d, tracking, op_id,
+                    )
+                    .map_err(|e| format!("{ctx}: {e}"))?;
                     if txt.chars().any(|c| c.is_ascii_lowercase()) {
                         self.scene.push_warning(format!(
                             "{ctx}: lowercase letters in \"{txt}\" are drawn as capitals (the built-in font has capitals only; pass font=\"file.ttf\" for TrueType)"
