@@ -23,8 +23,8 @@ Modified files relative to upstream `6b63c23` (2026-12-26)
   (`intended: display`) when either part carries `intent("display")`.
 - `crates/sculta-core/src/render.rs` — add `render_camera_bytes_with_aa`,
   `render_camera_bytes_with_options`, `PreviewOptions::bg_color`,
-  `PreviewOptions::studio`, `StudioRigConfig`, and allow `ss = 2` supersampling
-  with camera frames.
+  `PreviewOptions::bg_bottom_color`, `PreviewOptions::studio`,
+  `StudioRigConfig`, and allow `ss = 2` supersampling with camera frames.
 - `crates/sculta-core/src/export.rs` — add `SCULTA_BLEND_POST` post-import
   Python hook in `write_blend_from_glb_bytes`.
 - `crates/sculta-core/src/render/camera.rs` — add `Frame::new_scaled` for 2×
