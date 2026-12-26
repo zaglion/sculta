@@ -12,7 +12,9 @@
 | **P1** | `fork/p1-grazing-gap-display` (`1dbb524`) | `sculta-core` | Demote `GRAZING_GAP` from `WARN` to `INFO` (`intended: display`) when either part carries `intent("display")`. |
 | **P2** | `fork/p2-text3d-tracking` (`e6ea0ac`) | `sculta-core`, `sculta-lang` | Add `tracking=` kwarg (model units between glyph advances) to `text3d`/`text` for both TrueType and built-in fonts. |
 | **P3** | `fork/p3-ttc-fonts` (`a91c2e9`) | `sculta-core`, `sculta-lang` | Support TrueType Collection (`.ttc` / `ttcf`) headers and `face=` index selection (default `0`) in `text3d`/`text`. |
+| **P3b** | `fork/p3b-ttc-face-name` (`7f7dbda`) | `sculta-core`, `sculta-lang` | Add `face_name=` lookup via the `.ttc` `name` table (lists available faces on mismatch). |
 | **P4** | `fork/p4-camera-aa` (`bdd524f`) | `sculta-core`, `sculta-cli` | Allow `--aa` with `--camera` (2× supersampled frame + 2×2 box downsample). |
+| **P5** | `fork/p5-camera-bg` (`108fbfe`) | `sculta-core`, `sculta-cli` | Add `--bg #RRGGBB` / `R,G,B` solid background color and `--transparent` RGBA PNG support for named previews and `--camera`. |
 
 All existing `sculta-core` public function signatures (`make_text_3d`, `make_text_3d_ttf`,
 `render_camera_bytes`, `render_camera_png_bytes`) remain backwards-compatible.
