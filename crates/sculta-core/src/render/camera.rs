@@ -291,4 +291,41 @@ mod tests {
         assert_eq!(png_dims(&aa), (128, 96));
         assert_ne!(plain, aa, "2x supersampled camera frame must differ from 1x");
     }
+
+    #[test]
+    fn camera_supports_solid_bg_and_transparent_png() {
+        let mesh = crate::primitives::make_box(4.0, 4.0, 4.0, 1);
+        let camera = Camera {
+            eye: [0.0, -40.0, 0.0],
+            target: [0.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            width: 64,
+            height: 64,
+            ortho_height: None,
+            fov_y_degrees: Some(35.0),
+        };
+        let dark = super::super::render_camera_bytes_with_options(
+            &mesh,
+            &camera,
+            super::super::PreviewOptions {
+                bg_color: Some([18, 24, 32]),
+                ..Default::default()
+            },
+            super::super::PreviewFormat::Png,
+        )
+        .expect("solid bg camera render");
+        let rgba = super::super::render_camera_bytes_with_options(
+            &mesh,
+            &camera,
+            super::super::PreviewOptions {
+                transparent: true,
+                ..Default::default()
+            },
+            super::super::PreviewFormat::Png,
+        )
+        .expect("transparent camera render");
+        // PNG color type byte is at offset 25: 2 = RGB, 6 = RGBA
+        assert_eq!(dark[25], 2, "solid bg PNG should be RGB");
+        assert_eq!(rgba[25], 6, "transparent PNG should be RGBA");
+    }
 }
